@@ -170,8 +170,8 @@ export function modifierStack(base, face = {}) {
   return stack;
 }
 
-/** Base-mesh positions (decimeters, y up) for the body and face settings; writes into `out` if given. */
-export function morphBody(base, body, out = new Float32Array(base.N * 3), face = {}) {
+/** Base-mesh positions (decimeters, y up) for the body, face, and continuous anatomy settings; writes into `out` if given. */
+export function morphBody(base, body, out = new Float32Array(base.N * 3), face = {}, anatomy = undefined) {
   out.set(base.rest);
   for (const [name, w] of [...targetStack(base, body), ...modifierStack(base, face)]) {
     const { idx, d } = base.targets[name], s = w * base.quant;
@@ -180,7 +180,7 @@ export function morphBody(base, body, out = new Float32Array(base.N * 3), face =
       out[v] += d[i * 3] * s; out[v + 1] += d[i * 3 + 1] * s; out[v + 2] += d[i * 3 + 2] * s;
     }
   }
-  applyBodyAnatomyMorphs(base, body, out);
+  applyBodyAnatomyMorphs(base, body, out, anatomy);
   return out;
 }
 
