@@ -10,6 +10,8 @@ import { fitRig, tPose, skinPositions, smoothNormals, encodeImage, writeVRM } fr
 import { addHairSprings, springBoneExtension } from "../lib/springs.js";
 import { skirtSkin } from "../lib/cloth.js";
 import { loadLandmarker, loadHairSegmenter, findHair, facePoints, alignFlat, solveBounded, sampleColors, toLinear, toSRGB, luminance, lightness } from "../lib/photo-fit.js";
+import { DEFAULT_ANATOMY, BODY_MORPH_SLIDERS, ANATOMY_SLIDERS, buildAnatomyMeshData } from "../lib/anatomy.js";
+import { POSE_PRESETS, JOINT_SLIDERS, DEFAULT_POSE, createRigSkeleton, updateRigRest, applyPose } from "../lib/poses.js";
 
 const A = "../assets/";
 const MAX_TRIANGLES = 40000;  // So Many Rooms' AVATAR_BUDGET
@@ -27,7 +29,14 @@ const INFLATE = { top: 0.05, outfit: 0.03, bottom: 0.02 };
 // "AvatarEditor" is the recipe format's id (the project's old name), kept so VRMs made earlier still reopen.
 const DEFAULT_RECIPE = {
   version: 1, editor: "AvatarEditor", name: "",
-  body: { gender: 1, age: 0.5, muscle: 0.5, weight: 0.5, race: { african: 0.15, asian: 0.15, caucasian: 0.7 } },
+  body: {
+    gender: 1, age: 0.5, muscle: 0.5, weight: 0.5, race: { african: 0.15, asian: 0.15, caucasian: 0.7 },
+    bustSize: 0, bustVolume: 0, bustFirmness: 0.5, gluteSize: 0, waistHipRatio: 0,
+    hipWidth: 0, shoulderWidth: 0, thighVolume: 0, height: 0, proportions: 0,
+  },
+  anatomy: structuredClone(DEFAULT_ANATOMY),
+  fullSkin: false,
+  pose: structuredClone(DEFAULT_POSE),
   skin: { tone: 0.1, color: null }, eyes: "brown", face: {},
   hair: { style: "short02", color: "#3a281d" }, eyebrows: "eyebrow001", eyebrowHeight: 0.8,
   moustache: null, beard: null, glasses: null, hat: null,
@@ -87,6 +96,23 @@ const bitmap = (url) => {
 };
 
 
+// Helper to attach per-render-vertex bone skinning attributes to a BufferGeometry.
+function applySkinAttributes(geometry, source, joints, weights) {
+  const n = source.length;
+  const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+  for (let r = 0; r < n; r++) {
+    const s = source[r] * 4, d = r * 4;
+    si[d] = joints[s]; si[d + 1] = joints[s + 1]; si[d + 2] = joints[s + 2]; si[d + 3] = joints[s + 3];
+    sw[d] = weights[s]; sw[d + 1] = weights[s + 1]; sw[d + 2] = weights[s + 2]; sw[d + 3] = weights[s + 3];
+  }
+  geometry.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(si, 4));
+  geometry.setAttribute("skinWeight", new THREE.Float32BufferAttribute(sw, 4));
+}
+
+// Live skeleton bound to the MakeHuman / VRM humanoid hierarchy (in decimeters).
+const rigState = createRigSkeleton(base.rig);
+avatar.add(rigState.root);
+
 // Body mesh, with face shapes as morph targets (display units are decimeters).
 const bodyGeom = new THREE.BufferGeometry();
 const bodySource = base.body.source;
@@ -94,14 +120,59 @@ bodyGeom.setAttribute("position", new THREE.BufferAttribute(new Float32Array(bod
 bodyGeom.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(bodySource.length * 3), 3));
 bodyGeom.setAttribute("uv", new THREE.BufferAttribute(base.body.uv, 2));
 bodyGeom.setIndex(new THREE.BufferAttribute(base.body.indices, 1));
+applySkinAttributes(bodyGeom, bodySource, base.joints, base.weights);
 addMorphs(bodyGeom, bodySource, base.faceShapes);
 const skinCanvas = document.createElement("canvas");
 skinCanvas.width = skinCanvas.height = 1024;  // the view; the download composes its own at 2048 (paintSkin)
 const skinTexture = new THREE.CanvasTexture(skinCanvas);
 skinTexture.colorSpace = THREE.SRGBColorSpace;
-const bodyMesh = new THREE.Mesh(bodyGeom, new THREE.MeshStandardMaterial({ roughness: 0.7, map: skinTexture }));
+// Always pass avatar.matrixWorld explicitly to .bind() so Three.js never calls
+// skeleton.calculateInverses() with active pose rotations or mismatched scale.
+function bindToRig(mesh) {
+  avatar.updateMatrixWorld(true);
+  mesh.bind(rigState.skeleton, avatar.matrixWorld);
+}
+function syncBindMatrices() {
+  avatar.updateMatrixWorld(true);
+  for (const m of [bodyMesh, anatomyMesh, ...[...worn.values()].map((e) => e.mesh)]) {
+    if (!m) continue;
+    m.bindMatrix.copy(avatar.matrixWorld);
+    m.bindMatrixInverse.copy(avatar.matrixWorld).invert();
+  }
+}
+
+// Shared main character skin material used by BOTH base body and procedural anatomical geometry.
+const bodyMaterial = new THREE.MeshStandardMaterial({ roughness: 0.7, metalness: 0.0, map: skinTexture });
+const bodyMesh = new THREE.SkinnedMesh(bodyGeom, bodyMaterial);
+bodyMesh.frustumCulled = false;
 bodyMesh.updateMorphTargets();
 avatar.add(bodyMesh);
+bindToRig(bodyMesh);
+
+// Procedural anatomical attachment mesh (shares bodyMaterial and live skeleton).
+let anatomyData = null;
+let anatomyMesh = null;
+function updateAnatomyMesh() {
+  if (anatomyMesh) {
+    avatar.remove(anatomyMesh);
+    anatomyMesh.geometry.dispose();
+    anatomyMesh = null;
+  }
+  anatomyData = buildAnatomyMeshData(base, current, recipe.body, recipe.anatomy);
+  if (!anatomyData) return;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(anatomyData.positions, 3));
+  g.setAttribute("normal", new THREE.BufferAttribute(anatomyData.normals, 3));
+  g.setAttribute("uv", new THREE.BufferAttribute(anatomyData.uv, 2));
+  g.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(anatomyData.joints, 4));
+  g.setAttribute("skinWeight", new THREE.Float32BufferAttribute(anatomyData.weights, 4));
+  g.setIndex(new THREE.BufferAttribute(anatomyData.indices, 1));
+  g.computeBoundingSphere();
+  anatomyMesh = new THREE.SkinnedMesh(g, bodyMaterial);
+  anatomyMesh.frustumCulled = false;
+  avatar.add(anatomyMesh);
+  bindToRig(anatomyMesh);
+}
 
 function addMorphs(geometry, source, shapes) {
   const list = [];
@@ -132,11 +203,15 @@ async function makeWorn(id, slot) {
   g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(item.source.length * 3), 3));
   g.setAttribute("uv", new THREE.BufferAttribute(item.uv, 2));
   g.setIndex(new THREE.BufferAttribute(item.indices, 1));
+  applySkinAttributes(g, item.source, item.skin.joints, item.skin.weights);
   addMorphs(g, item.source, item.faceShapes);
   const inMouth = slot === "teeth_front" || slot === "tongue01";  // single-sided: no inside-out view
   const material = new THREE.MeshStandardMaterial({ roughness: inMouth ? 0.5 : 0.8, side: inMouth ? THREE.FrontSide : THREE.DoubleSide,
     color: 0xf2efe8, alphaTest: item.info.cutout ? cutoff(slot) : 0 });
-  const entry = { item, mesh: new THREE.Mesh(g, material), fitted: new Float32Array(item.info.vertexCount * 3) };
+  const mesh = new THREE.SkinnedMesh(g, material);
+  mesh.frustumCulled = false;
+  mesh.bind(rigState.skeleton);
+  const entry = { item, mesh, fitted: new Float32Array(item.info.vertexCount * 3) };
   entry.mesh.updateMorphTargets();
   const textureFile = slot === "eyes" ? index.eyeColors[recipe.eyes] : item.info.texture;
   if (textureFile) await setItemTexture(entry, textureFile, slot);
@@ -222,9 +297,11 @@ async function setSlot(slot, id) {
 }
 const slotId = (slot) => slot === "hair" ? recipe.hair.style : slot === "eyes" ? "low-poly" : ALWAYS.includes(slot) ? slot : recipe[slot];
 
+const hasClothes = () => CLOTHES.some((c) => !!recipe[c]);
 let visibleBody = null;  // body triangles not covered by what's worn (before tucking into boots)
 function updateBodyIndices() {
-  visibleBody = visibleBodyIndices(base, [...worn.values()].map((e) => e.item));
+  const bypassMask = !!recipe.fullSkin || !hasClothes();
+  visibleBody = visibleBodyIndices(base, [...worn.values()].map((e) => e.item), bypassMask);
   bodyGeom.setIndex(new THREE.BufferAttribute(visibleBody, 1));
   updateStatus();
 }
@@ -258,7 +335,14 @@ function refit(only = null) {
     if (!only && e && worn.has("shoes") && !index.categories[slot]?.items.find((i) => i.id === e.item.id)?.skirt)
       tucked = tuckIntoBoots(e, worn.get("shoes"), normals) ?? tucked;
   }
-  if (!only) { hideSkinInBoots(tucked); hatHair(worn.get("hair"), worn.get("hat")); }
+  if (!only) {
+    hideSkinInBoots(recipe.fullSkin ? null : tucked);
+    hatHair(worn.get("hair"), worn.get("hat"));
+    updateAnatomyMesh();
+    const { heads } = fitRig(base.rig, current);
+    updateRigRest(rigState, base.rig, heads, recipe.pose?.joints ?? {});
+    syncBindMatrices();
+  }
   for (const [slot, entry] of worn) {
     if (only && !only.has(slot)) continue;
     const p = entry.mesh.geometry.attributes.position.array, src = entry.item.source;
@@ -267,6 +351,7 @@ function refit(only = null) {
     entry.mesh.geometry.computeVertexNormals();
     entry.mesh.geometry.computeBoundingSphere();
   }
+  if (!only) updateStatus();
 }
 
 // Hat hair: hair under a hat is pressed inside it, like real hair. Above the brim, hair is pulled in
@@ -557,8 +642,8 @@ function renderTiles(cat) {
   const box = $(`cat-${cat}`), def = index.categories[cat];
   const selected = cat === "hair" ? recipe.hair.style : recipe[cat];
   box.replaceChildren();
-  const none = def.none ?? (cat === "top" || cat === "bottom" ? null : undefined);
-  if (none !== undefined && none !== null) box.append(tile(none, null, !selected, () => choose(cat, null)));
+  const noneLabel = CLOTHES.includes(cat) ? "None" : def.none;
+  if (noneLabel !== undefined && noneLabel !== null) box.append(tile(noneLabel, null, !selected, () => choose(cat, null)));
   for (const it of def.items) box.append(tile(it.label, it.thumb ? `${A}thumbs/${it.id}.webp` : null, selected === it.id, () => choose(cat, it.id)));
   showThumbs(box);
 }
@@ -583,16 +668,14 @@ document.querySelectorAll("#panel details").forEach((d) => d.addEventListener("t
 
 async function choose(cat, id) {
   if (cat === "hair") recipe.hair.style = id; else recipe[cat] = id;
-  // An outfit replaces top and bottom; choosing a top or bottom takes the outfit off. There is always
-  // something to wear: without an outfit, top and bottom fall back to the first choice.
+  // An outfit replaces top and bottom; choosing a top or bottom takes the outfit off.
+  // All clothing slots may be toggled off freely to inspect the full base body mesh.
   if (cat === "outfit" && id) { recipe.top = null; recipe.bottom = null; }
   if ((cat === "top" || cat === "bottom") && id) recipe.outfit = null;
-  if (!recipe.outfit) {
-    recipe.top ??= index.categories.top.items[0].id;
-    recipe.bottom ??= index.categories.bottom.items[0].id;
-  }
   for (const c of ITEM_SLOTS) renderTiles(c);
   await Promise.all(ITEM_SLOTS.map((c) => setSlot(c, c === "hair" ? recipe.hair.style : recipe[c])));
+  updateBodyIndices();
+  refit();
 }
 
 function renderSwatches() {
@@ -740,7 +823,9 @@ function ourFacePoints(lm) {
   for (const mesh of [bodyMesh, ...[...worn.values()].map((e) => e.mesh)]) mesh.morphTargetInfluences?.fill(0);
   const hidden = [];
   for (const [slot, e] of worn) if (!PHOTO_SLOTS.has(slot) && e.mesh.visible) { e.mesh.visible = false; hidden.push(e.mesh); }
+  if (anatomyMesh?.visible) { anatomyMesh.visible = false; hidden.push(anatomyMesh); }
   const grid = scene.children.find((o) => o.isGridHelper); if (grid) grid.visible = false;
+  applyPose(rigState, {});
   const canvas = renderer.domElement;
   faceCamera.aspect = canvas.width / canvas.height; faceCamera.updateProjectionMatrix();
   const fh = faceHeight - 0.05;
@@ -751,6 +836,7 @@ function ourFacePoints(lm) {
   const found = facePoints(lm, canvas);
   const colors = found ? sampleColors(canvas, found.raw) : null;
   for (const m of hidden) m.visible = true; if (grid) grid.visible = true;
+  applyPose(rigState, recipe.pose?.joints ?? {});
   return found && { ...found, colors };
 }
 async function readPhoto(file) {
@@ -1170,24 +1256,235 @@ function setHairColor(color, keepSwatches) {
   scheduleSkin();  // a painted beard follows the hair color
 }
 
+// ---- Body & Anatomy, Pose, and Mobile Panel Controls -----------------------------------------
+let basePresetList = null;
+const loadBasePresets = async () => basePresetList ??= (await fetchRetry(A + "bases/bases.json").then((r) => r.json())).presets;
+
+async function renderBasePresets() {
+  const box = $("base-presets");
+  if (!box) return;
+  try {
+    const presets = await loadBasePresets();
+    box.replaceChildren(...presets.map((p) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = p.label;
+      btn.title = p.description || p.label;
+      btn.addEventListener("click", async () => {
+        endPreview();
+        const next = structuredClone(recipe);
+        next.body = { ...structuredClone(DEFAULT_RECIPE.body), ...structuredClone(p.body) };
+        next.anatomy = { ...structuredClone(DEFAULT_ANATOMY), ...structuredClone(p.anatomy) };
+        if (p.skin) next.skin = { ...structuredClone(DEFAULT_RECIPE.skin), ...structuredClone(p.skin) };
+        // Built-in anatomical base presets start unclothed with full skin mesh exposed.
+        next.outfit = null; next.top = null; next.bottom = null; next.shoes = null;
+        next.fullSkin = true;
+        await applyRecipe(next);
+      });
+      return btn;
+    }));
+  } catch {
+    box.textContent = "Base presets unavailable";
+  }
+}
+
+function buildRangeSliders(containerId, specs, getVal, setVal, { suffix = "", onChange } = {}) {
+  const box = $(containerId);
+  if (!box) return;
+  box.replaceChildren();
+  let group = null;
+  for (const s of specs) {
+    if (s.group && s.group !== group) {
+      group = s.group;
+      const h = document.createElement("div"); h.className = "sub"; h.textContent = group; box.append(h);
+    }
+    const label = document.createElement("label");
+    label.className = "slider";
+    const span = document.createElement("span");
+    const input = document.createElement("input");
+    input.type = "range";
+    input.min = s.min; input.max = s.max; input.step = s.step;
+    input.dataset.key = s.id;
+    const fmt = (v) => suffix ? `${Math.round(v)}${suffix}` : (+v).toFixed(2);
+    input.value = getVal(s);
+    span.textContent = fmt(input.value);
+    label.append(document.createTextNode(s.label + " "), span, input);
+    input.addEventListener("input", () => {
+      const val = +input.value;
+      setVal(s, val);
+      span.textContent = fmt(val);
+      onChange();
+    });
+    input.addEventListener("dblclick", () => {
+      input.value = s.default ?? 0;
+      input.dispatchEvent(new Event("input"));
+    });
+    box.append(label);
+  }
+}
+
+function buildBodyMorphSliders() {
+  buildRangeSliders(
+    "body-morphs",
+    BODY_MORPH_SLIDERS,
+    (s) => recipe.body[s.id] ?? s.default ?? 0,
+    (s, v) => { recipe.body[s.id] = v; },
+    { onChange: () => refit() },
+  );
+}
+function syncBodyMorphSliders() {
+  for (const input of $("body-morphs")?.querySelectorAll("input[data-key]") ?? []) {
+    const id = input.dataset.key;
+    const spec = BODY_MORPH_SLIDERS.find((s) => s.id === id);
+    const val = recipe.body[id] ?? spec?.default ?? 0;
+    input.value = val;
+    input.previousElementSibling.textContent = (+val).toFixed(2);
+  }
+}
+
+function buildAnatomySliders() {
+  buildRangeSliders(
+    "anatomy-sliders",
+    ANATOMY_SLIDERS,
+    (s) => recipe.anatomy[s.id] ?? s.default ?? 1,
+    (s, v) => { recipe.anatomy[s.id] = v; },
+    { onChange: () => { updateAnatomyMesh(); updateStatus(); } },
+  );
+}
+function syncAnatomyControls() {
+  const detail = recipe.anatomy?.detail ?? "standard";
+  document.querySelectorAll("#anatomy-detail button").forEach((b) => b.classList.toggle("on", b.dataset.detail === detail));
+  const box = $("anatomy-sliders");
+  if (box) {
+    box.hidden = detail === "off";
+    for (const input of box.querySelectorAll("input[data-key]")) {
+      const id = input.dataset.key;
+      const spec = ANATOMY_SLIDERS.find((s) => s.id === id);
+      const val = recipe.anatomy?.[id] ?? spec?.default ?? 1;
+      input.value = val;
+      input.previousElementSibling.textContent = (+val).toFixed(2);
+    }
+  }
+  if ($("full-skin")) $("full-skin").checked = !!recipe.fullSkin;
+}
+
+function buildPoseControls() {
+  const presetBox = $("pose-presets");
+  if (presetBox) {
+    presetBox.replaceChildren(...Object.entries(POSE_PRESETS).map(([id, def]) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.dataset.poseId = id;
+      btn.textContent = def.label;
+      btn.addEventListener("click", () => {
+        endPreview();
+        recipe.pose = { preset: id, joints: { ...def.joints } };
+        applyPose(rigState, recipe.pose.joints);
+        syncPoseControls();
+      });
+      return btn;
+    }));
+  }
+  buildRangeSliders(
+    "pose-sliders",
+    JOINT_SLIDERS,
+    (s) => recipe.pose?.joints?.[s.id] ?? 0,
+    (s, v) => {
+      recipe.pose ??= structuredClone(DEFAULT_POSE);
+      recipe.pose.preset = "custom";
+      recipe.pose.joints[s.id] = v;
+    },
+    { suffix: "°", onChange: () => { applyPose(rigState, recipe.pose.joints); syncPosePresetButtons(); } },
+  );
+}
+function syncPosePresetButtons() {
+  const cur = recipe.pose?.preset ?? "apose";
+  document.querySelectorAll("#pose-presets button").forEach((b) => b.classList.toggle("on", b.dataset.poseId === cur));
+}
+function syncPoseControls() {
+  syncPosePresetButtons();
+  for (const input of $("pose-sliders")?.querySelectorAll("input[data-key]") ?? []) {
+    const val = recipe.pose?.joints?.[input.dataset.key] ?? 0;
+    input.value = val;
+    input.previousElementSibling.textContent = `${Math.round(val)}°`;
+  }
+}
+
+document.querySelectorAll("#anatomy-detail button").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    recipe.anatomy ??= structuredClone(DEFAULT_ANATOMY);
+    recipe.anatomy.detail = btn.dataset.detail;
+    syncAnatomyControls();
+    updateAnatomyMesh();
+    updateStatus();
+  });
+});
+$("full-skin")?.addEventListener("change", () => {
+  recipe.fullSkin = $("full-skin").checked;
+  updateBodyIndices();
+  refit();
+});
+$("reset-body-morphs")?.addEventListener("click", () => {
+  for (const s of BODY_MORPH_SLIDERS) recipe.body[s.id] = s.default ?? 0;
+  syncBodyMorphSliders();
+  refit();
+});
+$("reset-pose")?.addEventListener("click", () => {
+  recipe.pose = structuredClone(DEFAULT_POSE);
+  applyPose(rigState, {});
+  syncPoseControls();
+});
+$("strip-clothes")?.addEventListener("click", async () => {
+  recipe.outfit = null; recipe.top = null; recipe.bottom = null; recipe.shoes = null;
+  recipe.fullSkin = true;
+  if ($("full-skin")) $("full-skin").checked = true;
+  for (const c of ITEM_SLOTS) renderTiles(c);
+  await Promise.all(CLOTHES.map((c) => setSlot(c, null)));
+  updateBodyIndices();
+  refit();
+});
+$("panel-toggle")?.addEventListener("click", () => {
+  const collapsed = $("app").classList.toggle("panel-collapsed");
+  $("panel-toggle").textContent = collapsed ? "Show Panel" : "Hide Panel";
+  resize();
+});
+
+buildBodyMorphSliders();
+buildAnatomySliders();
+buildPoseControls();
+renderBasePresets();
+
 function syncControls() {
   for (const id of SLIDERS) $(id).value = recipe.body[id];
   for (const r of RACES) $(r).value = recipe.body.race[r];
   $("tone").value = recipe.skin.tone;
   $("brow-height").value = recipe.eyebrowHeight; $("v-brow-height").textContent = recipe.eyebrowHeight.toFixed(1) + " cm";
   renderSkinColors(); syncFaceSliders();
+  syncBodyMorphSliders(); syncAnatomyControls(); syncPoseControls();
   for (const name of ["eyeshadow", "lips", "nails"]) { $(`mk-${name}`).value = recipe.makeup[name].amount; $(`mc-${name}`).value = recipe.makeup[name].color; }
   $("name").value = recipe.name ?? "";
   showValues(); renderSwatches();
   for (const c of ITEM_SLOTS) renderTiles(c);
 }
 
+let transientStatus = "";
+let statusTimer = 0;
+function flashStatus(html, ms = 6000) {
+  transientStatus = html;
+  $("status").innerHTML = html;
+  clearTimeout(statusTimer);
+  statusTimer = setTimeout(() => { transientStatus = ""; updateStatus(); }, ms);
+}
+
 function updateStatus() {
   const body = bodyGeom.index.count / 3;
-  const total = body + [...worn.values()].reduce((s, e) => s + e.item.info.triangles, 0);
+  const anat = anatomyData ? anatomyData.triangles : 0;
+  const total = body + anat + [...worn.values()].reduce((s, e) => s + e.item.info.triangles, 0);
   const over = total > MAX_TRIANGLES;
-  $("status").innerHTML = `<span class="${over ? "bad" : ""}">${total.toLocaleString()} triangles</span> of ${MAX_TRIANGLES.toLocaleString()} allowed` +
-    (over ? " — too many for So Many Rooms; pick lighter hair, beard or clothes" : "");
+  if (!transientStatus) {
+    $("status").innerHTML = `<span class="${over ? "bad" : ""}">${total.toLocaleString()} triangles</span> of ${MAX_TRIANGLES.toLocaleString()} allowed` +
+      (over ? " — too many for So Many Rooms; pick lighter hair, beard, anatomy detail or clothes" : "");
+  }
   for (const b of downloadButtons()) b.disabled = over;
   return total;
 }
@@ -1214,6 +1511,7 @@ async function exportVRM() {
   await base.loadMore();  // the child and old body shapes (refit when they arrived)
   const fullSkin = document.createElement("canvas"); fullSkin.width = fullSkin.height = 2048;
   await paintSkin(fullSkin, "textures/");
+  const skinImage = await encodeImage(fullSkin, { jpeg: true });
   const items = [...worn.entries()];
   const { heads, tails } = fitRig(base.rig, current);
   const matrices = tPose(base.rig, heads, tails);
@@ -1231,7 +1529,13 @@ async function exportVRM() {
   const visibleIds = [...new Set(bodySource)];  // body vertices in the export (not helpers), for collider sizing
   const meshes = [{ name: "body", positions: bodyPos, normals: smoothNormals(bodyPos, bodySource, indices), source: bodySource,
     uv: base.body.uv, indices, joints: base.joints, weights: base.weights, morphs: base.faceShapes,
-    image: await encodeImage(fullSkin, { jpeg: true }), alpha: "OPAQUE", doubleSided: false }];
+    image: skinImage, alpha: "OPAQUE", doubleSided: false }];
+  if (anatomyData) {
+    const anatPos = toMeters(skinPositions(anatomyData.positions, anatomyData.joints, anatomyData.weights, matrices));
+    meshes.push({ name: "anatomy", positions: anatPos, normals: smoothNormals(anatPos, anatomyData.source, anatomyData.indices),
+      source: anatomyData.source, uv: anatomyData.uv, indices: anatomyData.indices,
+      joints: anatomyData.joints, weights: anatomyData.weights, image: skinImage, alpha: "OPAQUE", doubleSided: false });
+  }
   let springs = null;
   for (const [slot, e] of items) {
     const it = e.item;
@@ -1250,8 +1554,8 @@ async function exportVRM() {
       uv: it.uv, indices: it.indices, joints: skin.joints, weights: skin.weights, morphs: it.faceShapes,
       image, color: [0.95, 0.94, 0.91, 1], tint: slot === "tongue01" ? new THREE.Color(TONGUE_TINT).toArray().concat(1) : null, alpha: cut ? "MASK" : "OPAQUE", alphaCutoff: cutoff(slot), doubleSided: slot !== "teeth_front" && slot !== "tongue01" });
   }
-  const meta = { name: recipe.name || "My avatar", version: "1", authors: ["Made with VRM Avatar Maker"],
-    copyrightInformation: "Made with VRM Avatar Maker from CC0 MakeHuman assets",
+  const meta = { name: recipe.name || "My avatar", version: "1", authors: ["Made with Avatar Studio"],
+    copyrightInformation: "Made with Avatar Studio from CC0 MakeHuman assets",
     licenseUrl: "https://vrm.dev/licenses/1.0/", avatarPermission: "everyone", allowExcessivelyViolentUsage: false,
     allowExcessivelySexualUsage: false, commercialUsage: "corporation", allowPoliticalOrReligiousUsage: false,
     allowAntisocialOrHateUsage: false, creditNotation: "unnecessary", allowRedistribution: true,
@@ -1277,6 +1581,40 @@ function plainGLB(vrm) {
   out.set(bytes, 20); out.fill(0x20, 20 + bytes.length, 20 + padded); out.set(bin, 20 + padded);
   return out.buffer;
 }
+
+function bufferToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  const CHUNK = 0x8000;
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+  }
+  return btoa(binary);
+}
+
+async function saveOnCapacitor(buffer, filename) {
+  const cap = window.Capacitor;
+  const fsPlugin = cap?.Plugins?.Filesystem;
+  if (fsPlugin?.writeFile) {
+    const data = bufferToBase64(buffer);
+    const res = await fsPlugin.writeFile({
+      path: `AvatarStudio/${filename}`,
+      data,
+      directory: "DOCUMENTS",
+      recursive: true,
+    });
+    return { method: "filesystem", uri: res?.uri || `Documents/AvatarStudio/${filename}` };
+  }
+  if (navigator.canShare) {
+    const fileObj = new File([buffer], filename, { type: "model/gltf-binary" });
+    if (navigator.canShare({ files: [fileObj] })) {
+      await navigator.share({ title: filename, files: [fileObj] });
+      return { method: "share", uri: filename };
+    }
+  }
+  throw new Error("Native filesystem plugin not available on this platform");
+}
+
 function downloadButtons() { return ["download", "download-glb", "panel-glb", "send"].map((id) => $(id)); }
 async function download(asGLB, button) {
   const label = button.textContent;
@@ -1284,10 +1622,20 @@ async function download(asGLB, button) {
   button.textContent = "Building…";
   try {
     const vrm = await exportVRM();
-    const url = URL.createObjectURL(new Blob([asGLB ? plainGLB(vrm) : vrm], { type: "model/gltf-binary" }));
-    const file = (recipe.name || "avatar").replace(/[^\w-]+/g, "-").replace(/^-|-$/g, "") || "avatar";
-    Object.assign(document.createElement("a"), { href: url, download: file + (asGLB ? ".glb" : ".vrm") }).click();
+    const payload = asGLB ? plainGLB(vrm) : vrm;
+    const baseName = (recipe.name || "avatar").replace(/[^\w-]+/g, "-").replace(/^-|-$/g, "") || "avatar";
+    const filename = baseName + (asGLB ? ".glb" : ".vrm");
+    if (window.Capacitor?.isNativePlatform?.()) {
+      const saved = await saveOnCapacitor(payload, filename);
+      flashStatus(`<span class="ok">Saved ${filename}</span> (${saved.method === "share" ? "shared" : saved.uri})`);
+      return;
+    }
+    const url = URL.createObjectURL(new Blob([payload], { type: "model/gltf-binary" }));
+    Object.assign(document.createElement("a"), { href: url, download: filename }).click();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
+    flashStatus(`<span class="ok">Downloaded ${filename}</span>`, 4000);
+  } catch (err) {
+    if (err?.name !== "AbortError") flashStatus(`<span class="bad">Export failed: ${err.message}</span>`, 7000);
   } finally { button.textContent = label; updateStatus(); }
 }
 $("download").addEventListener("click", () => download(false, $("download")));
@@ -1385,15 +1733,18 @@ async function applyRecipe(next) {
   if (next.teeth) delete next.teeth;
   const merged = structuredClone(DEFAULT_RECIPE);
   for (const [k, v] of Object.entries(next)) merged[k] = typeof v === "object" && v && !Array.isArray(v) ? { ...merged[k], ...v } : v;
+  merged.body = { ...structuredClone(DEFAULT_RECIPE.body), ...(next.body ?? {}), race: { ...DEFAULT_RECIPE.body.race, ...(next.body?.race ?? {}) } };
+  merged.anatomy = { ...structuredClone(DEFAULT_ANATOMY), ...(next.anatomy ?? {}) };
+  merged.pose = { preset: next.pose?.preset ?? DEFAULT_POSE.preset, joints: { ...(next.pose?.joints ?? {}) } };
   merged.makeup = { ...DEFAULT_RECIPE.makeup, ...(next.makeup ?? {}) };
-  // Same clothing rules as clicking: an outfit or a top and bottom, never both, never nothing.
+  // An outfit replaces top and bottom; all clothing slots may be null for full base body inspection.
   if ((next.top || next.bottom) && !next.outfit) merged.outfit = null;
   if (merged.outfit) { merged.top = null; merged.bottom = null; }
-  else { merged.top ??= index.categories.top.items[0].id; merged.bottom ??= index.categories.bottom.items[0].id; }
   recipe = merged;
   syncControls();
   composeSkin();
   await Promise.all(ITEM_SLOTS.map((c) => setSlot(c, c === "hair" ? recipe.hair.style : recipe[c])));
+  updateBodyIndices();
   refit();  // the body and face may have changed even if nothing worn did
   // Items that stayed on (same hair style as before) still take the new hair color.
   for (const slot of Object.keys(HAIR_SLOTS)) { const e = worn.get(slot); if (e) recolor(e, slot); }

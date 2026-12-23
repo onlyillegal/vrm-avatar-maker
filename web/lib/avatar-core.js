@@ -1,6 +1,7 @@
 // Avatar core for the browser editor: loads the assets from pipeline/export_web_assets.py, morphs the
 // MakeHuman base mesh from the body sliders, and fits worn items to it (.mhclo).
 import { itemSkin, itemDeltas } from "./vrm-export.js";
+import { applyBodyAnatomyMorphs } from "./anatomy.js";
 
 const TYPED = { f: Float32Array, I: Uint32Array, h: Int16Array, H: Uint16Array };
 export const view = (buffer, [offset, count, kind]) => new TYPED[kind](buffer, offset, count);
@@ -14,14 +15,26 @@ export async function fetchRetry(url, tries = 3) {
 }
 
 /**
- * A .bin from export_web_assets.py: fetched as <url>.gz and unpacked here (DecompressionStream), so any
- * static host works. If the server already undid the gzip (Content-Encoding), the bytes are used as is.
+ * A .bin from export_web_assets.py: fetched as <url>.gz on web and unpacked here (DecompressionStream),
+ * or directly as <url> on Android Capacitor where aapt2 automatically decompresses and strips `.gz`.
  */
 export async function fetchBin(url) {
-  const bytes = await (await fetchRetry(url + ".gz")).arrayBuffer();
-  const head = new Uint8Array(bytes, 0, 2);
-  if (head[0] !== 0x1f || head[1] !== 0x8b) return bytes;
-  return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+  const isNative = typeof window !== "undefined" && !!window.Capacitor?.isNativePlatform?.();
+  const candidates = isNative ? [url, url + ".gz"] : [url + ".gz", url];
+  let lastErr;
+  for (const candidate of candidates) {
+    try {
+      const r = await fetch(candidate);
+      if (!r.ok) { lastErr = new Error(`${r.status} ${candidate}`); continue; }
+      const bytes = await r.arrayBuffer();
+      const head = new Uint8Array(bytes, 0, 2);
+      if (head[0] !== 0x1f || head[1] !== 0x8b) return bytes;
+      return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr ?? new Error(`Failed to fetch ${url}`);
 }
 
 /**
@@ -91,9 +104,24 @@ export async function loadBase(A) {
 }
 
 // ---- Body: MakeHuman macro sliders (port of MPFB TargetService.calculate_target_stack_from_macro_info_dict)
+// Extended range support: values outside [0, 1] (such as -0.5 to 1.5) extrapolate linearly from the
+// nearest MakeHuman extreme target rather than dropping to empty.
 function components(base, name, value) {
+  const parts = base.macro.macrotargets[name].parts;
+  if (value < 0 && parts.length) {
+    const p = parts[0];
+    const span = (p.highest - p.lowest) || 0.5;
+    const ext = Math.min(1.6, 1 + (-value) / span * 0.5);
+    return p.low ? [[p.low, ext]] : [];
+  }
+  if (value > 1 && parts.length) {
+    const p = parts[parts.length - 1];
+    const span = (p.highest - p.lowest) || 0.5;
+    const ext = Math.min(1.6, 1 + (value - 1) / span * 0.5);
+    return p.high ? [[p.high, ext]] : [];
+  }
   const out = [];
-  for (const p of base.macro.macrotargets[name].parts) {
+  for (const p of parts) {
     if (value > p.lowest && value < p.highest) {
       const pct = (value - p.lowest) / (p.highest - p.lowest);
       if (p.low) out.push([p.low, 1 - pct]);
@@ -114,7 +142,7 @@ export function targetStack(base, body) {
   }
   for (const [g, gw] of c.gender) for (const [a, aw] of c.age) for (const [mu, mw] of c.muscle) for (const [we, ww] of c.weight)
     stack.push([`universal-${g}-${a}-${mu}-${we}`, gw * aw * mw * ww]);
-  return stack.filter(([name, w]) => w > 0.01 && base.targets[name]);  // (baby targets aren't shipped)
+  return stack.filter(([name, w]) => Math.abs(w) > 0.01 && base.targets[name]);  // (baby targets aren't shipped)
 }
 
 /** Face-shape sliders (pipeline/modifiers.json) as [target, weight] pairs: decr below 0, incr above. */
@@ -137,6 +165,7 @@ export function morphBody(base, body, out = new Float32Array(base.N * 3), face =
       out[v] += d[i * 3] * s; out[v + 1] += d[i * 3 + 1] * s; out[v + 2] += d[i * 3 + 2] * s;
     }
   }
+  applyBodyAnatomyMorphs(base, body, out);
   return out;
 }
 
@@ -175,8 +204,10 @@ export function fitItem(item, current, out = new Float32Array(item.info.vertexCo
   return out;
 }
 
-/** Body triangles not hidden by the worn items (.mhclo delete_verts), like MPFB's bake_masks. */
-export function visibleBodyIndices(base, items) {
+/** Body triangles not hidden by the worn items (.mhclo delete_verts), like MPFB's bake_masks.
+ * When bypassMask is true, returns all base body triangles so the full skin mesh renders cleanly. */
+export function visibleBodyIndices(base, items, bypassMask = false) {
+  if (bypassMask) return new Uint32Array(base.body.indices);
   const hidden = new Uint8Array(base.N);
   for (const it of items) for (const v of it.hides) hidden[v] = 1;
   const { source, indices } = base.body, out = [];

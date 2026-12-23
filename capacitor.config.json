@@ -1,0 +1,13 @@
+{
+  "appId": "com.trippy.avatarmaker",
+  "appName": "Avatar Studio",
+  "webDir": "web",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#1b1c1f",
+    "webContentsDebuggingEnabled": false
+  }
+}

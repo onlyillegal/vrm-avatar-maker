@@ -1,0 +1,131 @@
+{
+  "version": 1,
+  "license": "CC0-1.0",
+  "source": "MakeHuman / MPFB2 CC0 base mesh (web/assets/base.bin.gz) with procedural anatomical extensions",
+  "presets": [
+    {
+      "id": "female_anatomical",
+      "label": "Female Base",
+      "description": "CC0 female anatomical figure base with full skin mesh exposed",
+      "body": {
+        "gender": 0.0,
+        "age": 0.48,
+        "muscle": 0.42,
+        "weight": 0.48,
+        "race": { "african": 0.1, "asian": 0.15, "caucasian": 0.75 },
+        "bustSize": 0.55,
+        "bustVolume": 0.45,
+        "bustFirmness": 0.55,
+        "gluteSize": 0.45,
+        "waistHipRatio": 0.4,
+        "hipWidth": 0.4,
+        "shoulderWidth": -0.1,
+        "thighVolume": 0.3,
+        "height": 0.0,
+        "proportions": 0.2
+      },
+      "skin": { "tone": 0.18, "color": null },
+      "anatomy": {
+        "detail": "standard",
+        "size": 1.0,
+        "length": 1.0,
+        "girth": 1.0,
+        "firmness": 0.5,
+        "position": 0.0
+      }
+    },
+    {
+      "id": "male_anatomical",
+      "label": "Male Base",
+      "description": "CC0 male anatomical figure base with full skin mesh exposed",
+      "body": {
+        "gender": 1.0,
+        "age": 0.5,
+        "muscle": 0.58,
+        "weight": 0.48,
+        "race": { "african": 0.1, "asian": 0.15, "caucasian": 0.75 },
+        "bustSize": 0.0,
+        "bustVolume": 0.0,
+        "bustFirmness": 0.5,
+        "gluteSize": 0.15,
+        "waistHipRatio": -0.25,
+        "hipWidth": -0.15,
+        "shoulderWidth": 0.35,
+        "thighVolume": 0.2,
+        "height": 0.12,
+        "proportions": 0.15
+      },
+      "skin": { "tone": 0.18, "color": null },
+      "anatomy": {
+        "detail": "standard",
+        "size": 1.0,
+        "length": 1.0,
+        "girth": 1.0,
+        "firmness": 0.5,
+        "position": 0.0
+      }
+    },
+    {
+      "id": "athletic_female",
+      "label": "Athletic F",
+      "description": "Toned female figure study base",
+      "body": {
+        "gender": 0.05,
+        "age": 0.46,
+        "muscle": 0.9,
+        "weight": 0.35,
+        "race": { "african": 0.2, "asian": 0.2, "caucasian": 0.6 },
+        "bustSize": 0.42,
+        "bustVolume": 0.38,
+        "bustFirmness": 0.85,
+        "gluteSize": 0.68,
+        "waistHipRatio": 0.52,
+        "hipWidth": 0.35,
+        "shoulderWidth": 0.18,
+        "thighVolume": 0.45,
+        "height": 0.1,
+        "proportions": 0.3
+      },
+      "skin": { "tone": 0.35, "color": null },
+      "anatomy": {
+        "detail": "detailed",
+        "size": 1.0,
+        "length": 1.0,
+        "girth": 1.0,
+        "firmness": 0.75,
+        "position": 0.05
+      }
+    },
+    {
+      "id": "athletic_male",
+      "label": "Athletic M",
+      "description": "Toned male figure study base",
+      "body": {
+        "gender": 1.0,
+        "age": 0.48,
+        "muscle": 1.05,
+        "weight": 0.32,
+        "race": { "african": 0.2, "asian": 0.2, "caucasian": 0.6 },
+        "bustSize": 0.28,
+        "bustVolume": 0.15,
+        "bustFirmness": 0.8,
+        "gluteSize": 0.35,
+        "waistHipRatio": -0.35,
+        "hipWidth": -0.1,
+        "shoulderWidth": 0.65,
+        "thighVolume": 0.45,
+        "height": 0.22,
+        "proportions": 0.25
+      },
+      "skin": { "tone": 0.35, "color": null },
+      "anatomy": {
+        "detail": "detailed",
+        "size": 1.05,
+        "length": 1.0,
+        "girth": 1.05,
+        "firmness": 0.75,
+        "position": 0.0
+      }
+    }
+  ]
+}
