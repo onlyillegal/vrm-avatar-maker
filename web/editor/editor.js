@@ -48,7 +48,7 @@ const DEFAULT_RECIPE = {
   },
   anatomy: structuredClone(DEFAULT_ANATOMY),
   fullSkin: false,
-  pose: { preset: "model", joints: { ...POSE_PRESETS.model.joints } },
+  pose: { preset: "contrapposto", joints: { ...POSE_PRESETS.contrapposto.joints } },
   physics: 0.55,
   skin: { tone: 0.08, color: null, sss: 0.72, gloss: 0.32, blush: 0.45, freckles: 0.0 },
   eyes: "bluegreen",
@@ -554,7 +554,8 @@ function refit(only = null) {
   }
   if (!only) {
     const { heads } = fitRig(base.rig, current);
-    updateRigRest(rigState, base.rig, heads, recipe.pose?.joints ?? {});
+    const fingers = POSE_PRESETS[recipe.pose?.preset]?.fingers ?? null;
+    updateRigRest(rigState, base.rig, heads, recipe.pose?.joints ?? {}, fingers);
     corneas.updatePositions(getEyeCenters(base.rig, current), rigState.byName);
     rebuildWardrobe(normals);
     syncBindMatrices();
@@ -1000,7 +1001,7 @@ function buildPoseControls() {
     const b = document.createElement("button"); b.type = "button"; b.dataset.poseId = id; b.textContent = def.label;
     b.addEventListener("click", () => {
       recipe.pose = { preset: id, joints: { ...def.joints } };
-      applyPose(rigState, recipe.pose.joints);
+      applyPose(rigState, recipe.pose.joints, def.fingers);
       syncPoseControls();
     });
     return b;

@@ -10,7 +10,7 @@ import { SMAAPass } from "three/addons/postprocessing/SMAAPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
 export const HDRI_PRESETS = {
-  soft_beauty: { label: "Beauty Dish", file: "hdri/soft_beauty.hdr", exposure: 1.05, key: [0xfffbf7, 2.3, [1.4, 3.2, 2.4]], fill: [0xe6eeff, 0.75, [-2.4, 1.4, 1.4]], rim: [0xffffff, 1.2, [0.1, 2.4, -2.6]], hemi: [0xffffff, 0x3b3533, 0.65] },
+  soft_beauty: { label: "Beauty Dish", file: "hdri/soft_beauty.hdr", exposure: 1.04, key: [0xfff5e8, 2.75, [2.2, 2.6, 2.2]], fill: [0xbcd2ff, 0.72, [-2.5, 1.35, 1.45]], rim: [0xe6f0ff, 1.85, [-0.6, 2.45, -2.55]], hemi: [0xf7f5f2, 0x2d2828, 0.52] },
   warm_golden: { label: "Golden Hour", file: "hdri/warm_golden.hdr", exposure: 1.08, key: [0xffcc88, 2.9, [2.4, 2.4, 1.8]], fill: [0xdbe6ff, 0.55, [-2.2, 1.3, 1.4]], rim: [0xffe8bd, 1.8, [-1.5, 2.2, -2.2]], hemi: [0xffe4c4, 0x453528, 0.6] },
   cyberpunk_neon: { label: "Cyber Neon", file: "hdri/cyberpunk_neon.hdr", exposure: 1.12, key: [0xff4db8, 2.2, [2.6, 1.8, 1.6]], fill: [0x2ee8ff, 2.0, [-2.6, 1.7, 0.6]], rim: [0x9e7bff, 2.4, [0.0, 2.2, -2.6]], hemi: [0x9a8cff, 0x1a1626, 0.45] },
   dramatic_contrast: { label: "Dramatic", file: "hdri/dramatic_contrast.hdr", exposure: 1.02, key: [0xfff2e2, 3.2, [2.5, 3.0, 1.1]], fill: [0x5d7aa8, 0.4, [-2.5, 1.0, 1.0]], rim: [0xd6e8ff, 2.6, [-1.0, 2.6, -2.4]], hemi: [0xb4c2d8, 0x1a1c22, 0.35] },
@@ -180,11 +180,35 @@ export async function loadSkinPbrMaps(tileSize = 1024) {
  * skin texture canvas (cheeks, nose tip, ears, lips, shoulders, elbows, knees, fingertips).
  */
 export function applySkinSubsurfaceOverlay(ctx, S, { sss = 0.72, freckles = 0, blush = 0.45 } = {}) {
+  // Baked anatomical Cavity & Crevice Ambient Occlusion (subtle natural shadowing).
+  ctx.save();
+  ctx.globalCompositeOperation = "multiply";
+  const aoSpots = [
+    // Approximate MakeHuman UV coordinates for subtle crevice depth
+    [0.381, 0.252, 0.055, "#7d5b52", 0.26], // under chin / submental shadow
+    [0.335, 0.285, 0.045, "#8a685e", 0.16], // left supraclavicular hollow
+    [0.427, 0.285, 0.045, "#8a685e", 0.16], // right supraclavicular hollow
+    [0.381, 0.292, 0.028, "#7e5d54", 0.22], // sternal notch
+    [0.335, 0.365, 0.048, "#7a5850", 0.2],  // left inframammary crease
+    [0.427, 0.365, 0.048, "#7a5850", 0.2],  // right inframammary crease
+    [0.381, 0.562, 0.048, "#755249", 0.22], // inner thigh / pelvic crease
+  ];
+  for (const [u, v, r, hex, alpha] of aoSpots) {
+    const cx = u * S, cy = v * S, rad = r * S;
+    const g = ctx.createRadialGradient(cx, cy, rad * 0.08, cx, cy, rad);
+    g.addColorStop(0, hex);
+    g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = g;
+    ctx.fillRect(cx - rad, cy - rad, rad * 2, rad * 2);
+  }
+  ctx.restore();
+
   if (sss > 0.01) {
     ctx.save();
     ctx.globalCompositeOperation = "soft-light";
     const spots = [
-      // Approximate MakeHuman UV regions for soft rose blood-flow warmth
+      // Approximate MakeHuman UV regions for soft rose/orange blood-flow warmth
       [0.381, 0.215, 0.055, "#e87872", 0.25 * sss], // nose/cheeks center-face
       [0.335, 0.21, 0.042, "#ee6e7d", (0.28 + blush * 0.42) * sss], // left cheek blush
       [0.427, 0.21, 0.042, "#ee6e7d", (0.28 + blush * 0.42) * sss], // right cheek blush
