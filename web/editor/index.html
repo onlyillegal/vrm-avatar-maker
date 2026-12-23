@@ -264,6 +264,21 @@
       <div class="sub">Shoes</div>
       <div class="tiles" id="cat-shoes"></div>
     </details>
+    <details open id="studio-controls">
+      <summary>Studio &amp; Lighting</summary>
+      <div class="sub">3-point lighting preset</div>
+      <div class="seg" id="lighting-presets">
+        <button type="button" data-light="neutral" class="on">Neutral</button>
+        <button type="button" data-light="warm">Warm Golden</button>
+        <button type="button" data-light="dramatic">Dramatic Rim</button>
+      </div>
+      <div class="sub">Background</div>
+      <div class="seg" id="bg-presets">
+        <button type="button" data-bg="dark" class="on">Dark Studio</button>
+        <button type="button" data-bg="light">Light Neutral</button>
+        <button type="button" data-bg="transparent">Grid / Clear</button>
+      </div>
+    </details>
     <details>
       <summary>Expressions</summary>
       <div id="expr-row"><select id="expr"><option value="">Neutral</option></select>
@@ -288,7 +303,10 @@
     <div id="camera">
       <span id="poses" hidden><button data-pose="seated" class="on">Seated</button><button data-pose="standing">Standing</button></span>
       <button id="preview" title="See the downloaded avatar moving: hair physics, eyes that follow you, blinking">Preview</button>
-      <button data-cam="face">Face</button><button data-cam="body">Body</button>
+      <button data-cam="body" class="on" title="Full Body">Full</button>
+      <button data-cam="upper" title="Upper Body">Upper</button>
+      <button data-cam="face" title="Face Close-up">Face</button>
+      <button data-cam="back" title="Back View">Back</button>
     </div>
     <div id="status"></div>
   </div>

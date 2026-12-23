@@ -15,18 +15,33 @@ export async function fetchRetry(url, tries = 3) {
 }
 
 /**
- * A .bin from export_web_assets.py: fetched as <url>.gz on web and unpacked here (DecompressionStream),
- * or directly as <url> on Android Capacitor where aapt2 automatically decompresses and strips `.gz`.
+ * A .bin from export_web_assets.py: stored as <url>z (`.binz`) so Android aapt2 leaves it gzip-compressed
+ * inside the APK instead of auto-decompressing `.gz`. Streams through native DecompressionStream("gzip"),
+ * with fallback to raw `.bin` and legacy `.bin.gz` if needed.
  */
 export async function fetchBin(url) {
-  const isNative = typeof window !== "undefined" && !!window.Capacitor?.isNativePlatform?.();
-  const candidates = isNative ? [url, url + ".gz"] : [url + ".gz", url];
+  const binz = url.endsWith(".bin") ? url.slice(0, -4) + ".binz" : url + "z";
+  const candidates = [binz, url, url + ".gz"];
   let lastErr;
   for (const candidate of candidates) {
     try {
-      const r = await fetch(candidate);
-      if (!r.ok) { lastErr = new Error(`${r.status} ${candidate}`); continue; }
-      const bytes = await r.arrayBuffer();
+      const res = await fetch(candidate);
+      if (!res.ok) { lastErr = new Error(`${res.status} ${candidate}`); continue; }
+      if (candidate.endsWith(".binz") && res.body) {
+        try {
+          return await new Response(res.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+        } catch (err) {
+          // If a proxy/server already stripped gzip encoding, re-fetch raw bytes below.
+          lastErr = err;
+          const retry = await fetch(candidate);
+          if (!retry.ok) continue;
+          const raw = await retry.arrayBuffer();
+          const h = new Uint8Array(raw, 0, 2);
+          if (h[0] !== 0x1f || h[1] !== 0x8b) return raw;
+          return new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+        }
+      }
+      const bytes = await res.arrayBuffer();
       const head = new Uint8Array(bytes, 0, 2);
       if (head[0] !== 0x1f || head[1] !== 0x8b) return bytes;
       return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();

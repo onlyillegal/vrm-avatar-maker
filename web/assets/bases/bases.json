@@ -1,7 +1,7 @@
 {
   "version": 1,
   "license": "CC0-1.0",
-  "source": "MakeHuman / MPFB2 CC0 base mesh (web/assets/base.bin.gz) with procedural anatomical extensions",
+  "source": "MakeHuman / MPFB2 CC0 base mesh (web/assets/base.binz) with procedural anatomical extensions",
   "presets": [
     {
       "id": "female_anatomical",

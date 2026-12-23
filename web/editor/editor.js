@@ -47,34 +47,131 @@ let recipe = structuredClone(DEFAULT_RECIPE);
 
 // ---- Scene -----------------------------------------------------------------------------------
 const viewEl = document.getElementById("view");
-const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true });
 renderer.setPixelRatio(devicePixelRatio);
+renderer.setClearColor(0x000000, 0);
 viewEl.prepend(renderer.domElement);
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x26282b);
-scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 2.0));
-const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(1, 3, 2); scene.add(sun);
-const fill = new THREE.DirectionalLight(0xffffff, 0.6); fill.position.set(-2, 1, 1); scene.add(fill);
-scene.add(new THREE.GridHelper(4, 8, 0x555555, 0x3a3a3a));
+
+// 3-point studio lighting rig (hemisphere ambient + key + fill + rim).
+const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 1.6);
+const keyLight = new THREE.DirectionalLight(0xffffff, 2.0);
+const fillLight = new THREE.DirectionalLight(0xeaf0ff, 0.8);
+const rimLight = new THREE.DirectionalLight(0xffffff, 1.1);
+scene.add(hemiLight, keyLight, fillLight, rimLight);
+
+const LIGHTING_PRESETS = {
+  neutral: {
+    hemi: [0xffffff, 0x444444, 1.6],
+    key: [0xffffff, 2.0, [1.5, 3.0, 2.2]],
+    fill: [0xeaf0ff, 0.8, [-2.2, 1.3, 1.2]],
+    rim: [0xffffff, 1.1, [0.0, 2.4, -2.5]],
+  },
+  warm: {
+    hemi: [0xffe8cc, 0x4a3b2c, 1.4],
+    key: [0xffd194, 2.4, [2.2, 2.6, 1.8]],
+    fill: [0xffb380, 0.7, [-2.0, 1.2, 1.4]],
+    rim: [0xfff0d4, 1.6, [-1.5, 2.2, -2.2]],
+  },
+  dramatic: {
+    hemi: [0xb8c4e0, 0x20222a, 0.7],
+    key: [0xffe6cc, 2.0, [2.4, 2.8, 1.2]],
+    fill: [0x4b6a9b, 0.5, [-2.4, 0.8, 1.0]],
+    rim: [0xcfe4ff, 3.0, [-0.8, 2.5, -2.4]],
+  },
+};
+
+function applyLighting(presetId) {
+  const p = LIGHTING_PRESETS[presetId] ?? LIGHTING_PRESETS.neutral;
+  hemiLight.color.setHex(p.hemi[0]); hemiLight.groundColor.setHex(p.hemi[1]); hemiLight.intensity = p.hemi[2];
+  keyLight.color.setHex(p.key[0]); keyLight.intensity = p.key[1]; keyLight.position.set(...p.key[2]);
+  fillLight.color.setHex(p.fill[0]); fillLight.intensity = p.fill[1]; fillLight.position.set(...p.fill[2]);
+  rimLight.color.setHex(p.rim[0]); rimLight.intensity = p.rim[1]; rimLight.position.set(...p.rim[2]);
+  document.querySelectorAll("#lighting-presets button").forEach((b) => b.classList.toggle("on", b.dataset.light === presetId));
+}
+
+let gridHelper = new THREE.GridHelper(4, 8, 0x555555, 0x3a3a3a);
+scene.add(gridHelper);
+
+const BG_PRESETS = {
+  dark: { color: 0x26282b, cls: "", grid: [0x555555, 0x3a3a3a] },
+  light: { color: 0xe4e6eb, cls: "bg-light", grid: [0x9aa0ab, 0xc3c8d1] },
+  transparent: { color: null, cls: "bg-transparent", grid: [0x7c828f, 0x525763] },
+};
+
+function applyBackground(presetId) {
+  const p = BG_PRESETS[presetId] ?? BG_PRESETS.dark;
+  scene.background = p.color === null ? null : new THREE.Color(p.color);
+  viewEl.classList.remove("bg-light", "bg-transparent");
+  if (p.cls) viewEl.classList.add(p.cls);
+  scene.remove(gridHelper);
+  gridHelper.geometry.dispose();
+  if (Array.isArray(gridHelper.material)) gridHelper.material.forEach((m) => m.dispose());
+  else gridHelper.material.dispose();
+  gridHelper = new THREE.GridHelper(4, 8, p.grid[0], p.grid[1]);
+  scene.add(gridHelper);
+  document.querySelectorAll("#bg-presets button").forEach((b) => b.classList.toggle("on", b.dataset.bg === presetId));
+}
+
+applyLighting("neutral");
+applyBackground("dark");
+
 const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 50);
 const controls = new OrbitControls(camera, renderer.domElement);
 let faceHeight = 1.6;  // meters above the floor, updated on refit
 let lastCamera = "body";
 let preview = null, previewing = false, previewSeated = true, previewJob = 0;  // live preview (see below)
-function setCamera(which) {
-  lastCamera = which;
+let camTween = null;  // { fromPos, toPos, fromTarget, toTarget, t, dur }
+controls.addEventListener("start", () => { camTween = null; });
+
+function cameraPoseFor(which) {
   const head = previewing ? preview.head() : null;  // the preview may be seated: aim at its real head
   const fh = head ? head.y + 0.06 : faceHeight, fz = head ? head.z : 0;
-  const k = camera.aspect < 1.2 ? 1.2 : 1;  // a narrow view (phone upright): a little farther, so the head clears the buttons
-  const [pos, target] = which === "face" ? [[0.25, fh + 0.04, fz + 0.95], [0, fh, fz]] : [[0.9 * k, 1.25, 3.4 * k], [0, 0.95, 0]];
-  camera.position.set(...pos); controls.target.set(...target); controls.update();
+  const k = camera.aspect < 1.2 ? 1.2 : 1;  // narrow phone view: pull back slightly
+  if (which === "face") return [[0.18, fh + 0.03, fz + 0.88], [0, fh, fz]];
+  if (which === "upper") return [[0.45 * k, fh - 0.16, fz + 1.85 * k], [0, fh - 0.25, fz]];
+  if (which === "back") return [[-0.65 * k, 1.22, -3.3 * k], [0, 0.95, 0]];
+  return [[0.85 * k, 1.25, 3.4 * k], [0, 0.95, 0]];  // body (Full Body)
 }
+
+function setCamera(which, instant = false) {
+  lastCamera = which;
+  document.querySelectorAll("#camera button[data-cam]").forEach((b) => b.classList.toggle("on", b.dataset.cam === which));
+  const [pos, target] = cameraPoseFor(which);
+  const toPos = new THREE.Vector3(...pos);
+  const toTarget = new THREE.Vector3(...target);
+  if (instant) {
+    camTween = null;
+    camera.position.copy(toPos);
+    controls.target.copy(toTarget);
+    controls.update();
+    return;
+  }
+  camTween = {
+    fromPos: camera.position.clone(),
+    toPos,
+    fromTarget: controls.target.clone(),
+    toTarget,
+    t: 0,
+    dur: 0.55,
+  };
+}
+
+function updateCameraTween(dt) {
+  if (!camTween) return;
+  camTween.t = Math.min(1, camTween.t + dt / camTween.dur);
+  const ease = 1 - Math.pow(1 - camTween.t, 3);  // cubic ease-out
+  camera.position.lerpVectors(camTween.fromPos, camTween.toPos, ease);
+  controls.target.lerpVectors(camTween.fromTarget, camTween.toTarget, ease);
+  if (camTween.t >= 1) camTween = null;
+}
+
 function resize() {
   const { clientWidth: w, clientHeight: h } = viewEl;
   renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
 }
 new ResizeObserver(resize).observe(viewEl);
-setCamera("body");
+setCamera("body", true);
 const avatar = new THREE.Group();
 scene.add(avatar);
 
@@ -1505,6 +1602,8 @@ function applyExpression(weights) {
 }
 
 document.querySelectorAll("#camera button[data-cam]").forEach((b) => b.addEventListener("click", () => setCamera(b.dataset.cam)));
+document.querySelectorAll("#lighting-presets button").forEach((b) => b.addEventListener("click", () => applyLighting(b.dataset.light)));
+document.querySelectorAll("#bg-presets button").forEach((b) => b.addEventListener("click", () => applyBackground(b.dataset.bg)));
 
 // ---- Export / import -------------------------------------------------------------------------
 async function exportVRM() {
@@ -1817,6 +1916,7 @@ $("open").addEventListener("click", endPreview);
 let last = performance.now();
 renderer.setAnimationLoop(() => {
   const now = performance.now(), dt = Math.min((now - last) / 1000, 0.05); last = now;
+  updateCameraTween(dt);
   if (previewing) {
     preview.update(dt, { expression: exprSelect.value, talk: $("live").checked });
     controls.update();
