@@ -1,0 +1,271 @@
+{
+  "version": 2,
+  "items": [
+    {
+      "id": "bikini_top",
+      "file": "wardrobe/bikini_top.glb",
+      "label": "Triangle Bikini Top",
+      "category": "lingerie",
+      "slot": "top",
+      "defaultPrimary": "#e03e6b",
+      "defaultTrim": "#f5d0dc",
+      "defaultFinish": "satin",
+      "defaultOpacity": 1,
+      "bytes": 353904
+    },
+    {
+      "id": "bikini_bottom",
+      "file": "wardrobe/bikini_bottom.glb",
+      "label": "Brazilian Bikini Bottom",
+      "category": "lingerie",
+      "slot": "bottom",
+      "defaultPrimary": "#e03e6b",
+      "defaultTrim": "#f5d0dc",
+      "defaultFinish": "satin",
+      "defaultOpacity": 1,
+      "bytes": 263632
+    },
+    {
+      "id": "lace_bralette",
+      "file": "wardrobe/lace_bralette.glb",
+      "label": "Lace Bralette",
+      "category": "lingerie",
+      "slot": "top",
+      "defaultPrimary": "#1d1b22",
+      "defaultTrim": "#d99ab2",
+      "defaultFinish": "lace",
+      "defaultOpacity": 0.92,
+      "bytes": 403100
+    },
+    {
+      "id": "lace_panties",
+      "file": "wardrobe/lace_panties.glb",
+      "label": "Lace High-Waist Briefs",
+      "category": "lingerie",
+      "slot": "bottom",
+      "defaultPrimary": "#1d1b22",
+      "defaultTrim": "#d99ab2",
+      "defaultFinish": "lace",
+      "defaultOpacity": 0.92,
+      "bytes": 315668
+    },
+    {
+      "id": "cropped_halter",
+      "file": "wardrobe/cropped_halter.glb",
+      "label": "Cropped Halter Top",
+      "category": "tops",
+      "slot": "top",
+      "defaultPrimary": "#f2eff5",
+      "defaultTrim": "#d8ccd8",
+      "defaultFinish": "cotton",
+      "defaultOpacity": 1,
+      "bytes": 506072
+    },
+    {
+      "id": "off_shoulder_sweater",
+      "file": "wardrobe/off_shoulder_sweater.glb",
+      "label": "Off-Shoulder Sweater",
+      "category": "tops",
+      "slot": "top",
+      "defaultPrimary": "#c4a3b5",
+      "defaultTrim": "#e8d5de",
+      "defaultFinish": "cotton",
+      "defaultOpacity": 1,
+      "bytes": 774240
+    },
+    {
+      "id": "sports_crop",
+      "file": "wardrobe/sports_crop.glb",
+      "label": "Racerback Crop",
+      "category": "tops",
+      "slot": "top",
+      "defaultPrimary": "#242731",
+      "defaultTrim": "#8fa7d6",
+      "defaultFinish": "cotton",
+      "defaultOpacity": 1,
+      "bytes": 615908
+    },
+    {
+      "id": "pleated_mini_skirt",
+      "file": "wardrobe/pleated_mini_skirt.glb",
+      "label": "Pleated Mini Skirt",
+      "category": "bottoms",
+      "slot": "bottom",
+      "defaultPrimary": "#212028",
+      "defaultTrim": "#b99aa8",
+      "defaultFinish": "cotton",
+      "defaultOpacity": 1,
+      "bytes": 331192
+    },
+    {
+      "id": "leather_shorts",
+      "file": "wardrobe/leather_shorts.glb",
+      "label": "Leather Micro Shorts",
+      "category": "bottoms",
+      "slot": "bottom",
+      "defaultPrimary": "#1c191d",
+      "defaultTrim": "#4a3f4d",
+      "defaultFinish": "leather",
+      "defaultOpacity": 1,
+      "bytes": 525088
+    },
+    {
+      "id": "thigh_highs_garters",
+      "file": "wardrobe/thigh_highs_garters.glb",
+      "label": "Thigh-Highs & Garters",
+      "category": "bottoms",
+      "slot": "legs",
+      "defaultPrimary": "#1b181f",
+      "defaultTrim": "#c89cb0",
+      "defaultFinish": "sheer",
+      "defaultOpacity": 0.78,
+      "bytes": 1865520
+    },
+    {
+      "id": "bodycon_dress",
+      "file": "wardrobe/bodycon_dress.glb",
+      "label": "Bodycon Mini Dress",
+      "category": "full",
+      "slot": "outfit",
+      "defaultPrimary": "#7d2240",
+      "defaultTrim": "#e0b6c6",
+      "defaultFinish": "satin",
+      "defaultOpacity": 1,
+      "bytes": 999848
+    },
+    {
+      "id": "satin_slip_dress",
+      "file": "wardrobe/satin_slip_dress.glb",
+      "label": "Satin Slip Dress",
+      "category": "full",
+      "slot": "outfit",
+      "defaultPrimary": "#d8c4d2",
+      "defaultTrim": "#f5edf2",
+      "defaultFinish": "satin",
+      "defaultOpacity": 1,
+      "bytes": 1051940
+    },
+    {
+      "id": "strappy_heels",
+      "file": "wardrobe/strappy_heels.glb",
+      "label": "Strappy Stiletto Heels",
+      "category": "footwear",
+      "slot": "shoes",
+      "defaultPrimary": "#1e1a1f",
+      "defaultTrim": "#d4af78",
+      "defaultFinish": "latex",
+      "defaultOpacity": 1,
+      "bytes": 79144
+    },
+    {
+      "id": "ankle_boots",
+      "file": "wardrobe/ankle_boots.glb",
+      "label": "Heeled Ankle Boots",
+      "category": "footwear",
+      "slot": "shoes",
+      "defaultPrimary": "#1d1a1f",
+      "defaultTrim": "#3e3742",
+      "defaultFinish": "leather",
+      "defaultOpacity": 1,
+      "bytes": 2042032
+    },
+    {
+      "id": "velvet_choker",
+      "file": "wardrobe/velvet_choker.glb",
+      "label": "Velvet Choker & O-Ring",
+      "category": "accessories",
+      "slot": "neck",
+      "defaultPrimary": "#19171d",
+      "defaultTrim": "#e2c388",
+      "defaultFinish": "cotton",
+      "defaultOpacity": 1,
+      "bytes": 34584
+    },
+    {
+      "id": "cat_eye_glasses",
+      "file": "wardrobe/cat_eye_glasses.glb",
+      "label": "Cat-Eye Glasses",
+      "category": "accessories",
+      "slot": "face",
+      "defaultPrimary": "#1a181e",
+      "defaultTrim": "#88a4c8",
+      "defaultFinish": "latex",
+      "defaultOpacity": 0.55,
+      "bytes": 44224
+    }
+  ],
+  "hair": [
+    {
+      "id": "toigo_blunt_bob_with_bangs",
+      "label": "Blunt Bob w/ Bangs",
+      "tex": "toigo_blunt_bob_with_bangs.webp",
+      "file": "hair/toigo_blunt_bob_with_bangs.glb",
+      "texture": "textures/toigo_blunt_bob_with_bangs.webp"
+    },
+    {
+      "id": "long01",
+      "label": "Long Flowing",
+      "tex": "long01.webp",
+      "file": "hair/long01.glb",
+      "texture": "textures/long01.webp"
+    },
+    {
+      "id": "ponytail01",
+      "label": "High Ponytail",
+      "tex": "ponytail01.webp",
+      "file": "hair/ponytail01.glb",
+      "texture": "textures/ponytail01.webp"
+    },
+    {
+      "id": "toigo_curled_under_bob_with_bangs",
+      "label": "Curled Bob",
+      "tex": "toigo_curled_under_bob_with_bangs.webp",
+      "file": "hair/toigo_curled_under_bob_with_bangs.glb",
+      "texture": "textures/toigo_curled_under_bob_with_bangs.webp"
+    },
+    {
+      "id": "bob01",
+      "label": "Classic Bob",
+      "tex": "bob01.webp",
+      "file": "hair/bob01.glb",
+      "texture": "textures/bob01.webp"
+    },
+    {
+      "id": "cortu_short_messy_hair",
+      "label": "Short Messy",
+      "tex": "cortu_short_messy_hair.webp",
+      "file": "hair/cortu_short_messy_hair.glb",
+      "texture": "textures/cortu_short_messy_hair.webp"
+    }
+  ],
+  "eyebrows": [
+    {
+      "id": "eyebrow002",
+      "label": "Soft Arch",
+      "tex": "eyebrow002.webp",
+      "file": "eyebrows/eyebrow002.glb",
+      "texture": "textures/eyebrow002.webp"
+    },
+    {
+      "id": "eyebrow004",
+      "label": "Sleek Wing",
+      "tex": "eyebrow004.webp",
+      "file": "eyebrows/eyebrow004.glb",
+      "texture": "textures/eyebrow004.webp"
+    },
+    {
+      "id": "eyebrow006",
+      "label": "Defined Bold",
+      "tex": "eyebrow006.webp",
+      "file": "eyebrows/eyebrow006.glb",
+      "texture": "textures/eyebrow006.webp"
+    },
+    {
+      "id": "eyebrow008",
+      "label": "Natural Full",
+      "tex": "eyebrow008.webp",
+      "file": "eyebrows/eyebrow008.glb",
+      "texture": "textures/eyebrow008.webp"
+    }
+  ]
+}
